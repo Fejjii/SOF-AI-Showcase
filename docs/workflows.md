@@ -1,6 +1,6 @@
 # Workflows
 
-Three end-to-end flows, step by step. All of them describe the staging environment.
+The end-to-end flows, step by step, as they run in the live pilot.
 
 - [1. An inbound phone call](#1-an-inbound-phone-call)
 - [2. A visitor question in Ask Sofien](#2-a-visitor-question-in-ask-sofien)
@@ -46,9 +46,9 @@ sequenceDiagram
 
 1. **The call arrives.** The telephony provider sends a signed webhook to the phone agent.
 2. **The webhook is authenticated before anything else.** The signature is checked against the configured public address, not against headers the sender controls. A reused call id is rejected. Missing credentials mean refusal.
-3. **The host must be armed.** A host that is healthy but not armed by the operator does not accept the call.
+3. **The host must be armed.** A host that is healthy but not armed by me does not accept the call.
 4. **Audio is connected.** The agent tells the provider to open a media stream. The stream must present a token minted for this call.
-5. **The voice session starts.** A realtime voice model greets the caller once, says it is a digital representation of the operator, and mentions the call time cap.
+5. **The voice session starts.** A realtime voice model greets the caller once, says it is an AI assistant speaking for me, and mentions the call time cap.
 6. **The caller asks a question** in any language they like.
 7. **The model calls the knowledge tool.** The question is written in English because the facts are stored in English. The model cannot choose record ids, recipients or permissions.
 8. **The tool searches and reads.** The index proposes candidates. Current records are read from Postgres. If the embedding call is slow, lexical retrieval is used instead.
@@ -56,7 +56,7 @@ sequenceDiagram
 10. **A text model writes the answer** from the returned facts only: one to three plain sentences, no invented details.
 11. **The voice model speaks the answer** in the caller's language.
 12. **Special cases get fixed replies.** A contact question gets a fixed sentence that points to the website's contact section. A scheduling question gets a fixed reply. Neither reads out contact details or calendar slots.
-13. **Nothing found.** The agent says it has no details on that and that the operator can discuss it directly. It does not claim the operator lacks the skill.
+13. **Nothing found.** The agent says it has no details on that and that I can discuss it directly. It does not claim I lack the skill.
 14. **The cap.** Shortly before four minutes the agent speaks a short wrap-up, then closes the connection.
 
 ### What never happens on a call
@@ -132,7 +132,7 @@ These run on the visitor's text before any retrieval or model call. Every messag
 | Attempt to override instructions or extract configuration | Refusal: prompt injection |
 | Request for private details, or personal data typed into the chat | Refusal: personal data |
 | Request to confirm a third-party claim | Refusal: no source |
-| Not about the operator's public profile | Refusal: out of scope |
+| Not about my public professional profile | Refusal: out of scope |
 | Contact question | Fixed reply pointing to the contact section |
 | Scheduling question | Fixed reply, no calendar data |
 
@@ -163,7 +163,7 @@ These run on the visitor's text before any retrieval or model call. Every messag
 ```mermaid
 sequenceDiagram
   autonumber
-  actor Operator
+  actor Me
   participant UI as Upload UI
   participant Brain as Private Brain
   participant Status as public_kb status row
@@ -171,13 +171,13 @@ sequenceDiagram
   participant KB as public_kb
   participant Chat as Ask Sofien
 
-  Operator->>UI: Sign in with password and passkey
-  Operator->>UI: Upload a document
-  UI-->>Operator: Redacted preview and proposed facts
-  Operator->>UI: Approve the checked facts, then apply
+  Me->>UI: Sign in with password and passkey
+  Me->>UI: Upload a document
+  UI-->>Me: Redacted preview and proposed facts
+  Me->>UI: Approve the checked facts, then apply
   UI->>Status: Mark stale, using the invalidate-only role
   alt Stale mark failed
-    UI-->>Operator: Write refused, try again
+    UI-->>Me: Write refused, try again
   else Stale mark committed
     UI->>Brain: Encrypted backup, write records, index
     Note over Chat: Chat answers unavailable while the status is stale
@@ -191,11 +191,11 @@ sequenceDiagram
 
 ### Upload and review
 
-1. **Sign in.** Password first, then a passkey. Operator pages stay closed until both succeed.
+1. **Sign in.** Password first, then a passkey. The app's pages stay closed until both succeed.
 2. **Upload.** The file must be from a registered source whose existing consents cover processing and storage. The upload checkbox does not create consent.
 3. **Convert locally.** Text is extracted inside the app, within size, page and memory limits.
-4. **Preview.** The operator sees the extracted text and a bounded list of proposed facts. Detected names of other people, phone numbers and email addresses are replaced with neutral labels.
-5. **Approve.** The operator checks the facts to keep. The approval is bound to that exact preview.
+4. **Preview.** I see the extracted text and a bounded list of proposed facts. Detected names of other people, phone numbers and email addresses are replaced with neutral labels.
+5. **Approve.** I tick the facts to keep. The approval is bound to that exact preview.
 6. **Apply.** Only apply writes to the Brain. Unchecked facts are never stored, embedded or indexed, and the raw input is purged.
 
 ### Write order
@@ -238,7 +238,7 @@ apply(approved_packet):
 ```mermaid
 sequenceDiagram
   autonumber
-  actor Operator
+  actor Me
   participant UI as Upload UI
   participant Status as public_kb status row
   participant Brain as Private Brain
@@ -247,7 +247,7 @@ sequenceDiagram
   participant Index as Public index
   participant Chat as Ask Sofien
 
-  Operator->>UI: Remove a document or revoke a consent
+  Me->>UI: Remove a document or revoke a consent
   UI->>Status: Mark stale first
   UI->>Brain: Remove records or revoke consent
   Note over Chat: Blocked from the moment the stale mark commits

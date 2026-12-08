@@ -1,117 +1,66 @@
-# SOF AI
+<h1 align="center">SOF AI</h1>
 
-**A digital representative that only speaks from what its owner has approved.**
+<p align="center">
+<img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
+<img alt="OpenAI" src="https://img.shields.io/badge/OpenAI-realtime%20voice%20%7C%20Responses%20%7C%20embeddings-412991?logo=openai&logoColor=white">
+<img alt="Twilio" src="https://img.shields.io/badge/Twilio-voice-F22F46?logo=twilio&logoColor=white">
+<img alt="PostgreSQL" src="https://img.shields.io/badge/PostgreSQL-Neon-4169E1?logo=postgresql&logoColor=white">
+<img alt="Qdrant" src="https://img.shields.io/badge/Qdrant-vector%20search-DC244C">
+<img alt="AWS S3" src="https://img.shields.io/badge/AWS-S3-FF9900?logo=amazonaws&logoColor=white">
+<img alt="Fly.io" src="https://img.shields.io/badge/Fly.io-4%20apps-8B5CF6?logo=flydotio&logoColor=white">
+<img alt="Docker" src="https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white">
+<img alt="LLM engineering" src="https://img.shields.io/badge/LLM-voice%20agent%20%7C%20RAG%20%7C%20evals%20%7C%20guardrails-8B5CF6">
+<img alt="GitHub Actions" src="https://img.shields.io/badge/CI-GitHub%20Actions%20(self--hosted)-2088FF?logo=githubactions&logoColor=white">
+</p>
 
-SOF AI answers recruiters on the phone and visitors on a portfolio website, on behalf of one person. Every answer comes from facts that person uploaded, reviewed and approved. When no approved fact covers a question, it says so instead of guessing.
+<p align="center"><b>My own AI assistant for recruiters, on the phone and in the chat on my website.<br>It answers only from facts I approved, and says so when it has none.</b></p>
 
-> **Status: staging, not production.** The phone agent, the public chat, the upload UI and the sync worker run in a staging environment. There is no production deployment yet.
->
-> **The source code is private.** This repository is documentation only. See [NOTICE.md](NOTICE.md).
+<p align="center"><a href="https://www.sofienfejji.com/ask/#ask"><b>👉 Try the chat</b></a> &nbsp;·&nbsp; <a href="https://www.sofienfejji.com/contact/#contact"><b>Call my AI agent</b></a> (the number is in the Contact section of my website)</p>
 
-| | |
+> [!NOTE]
+> This is the **public showcase** of SOF AI. The source code is private. **Code access is available on request** for interviews and technical reviews: reach out on LinkedIn.
+
+---
+
+## What it is
+
+Recruiters want straight answers when it suits them, and I cannot take every call. A general chatbot would guess, and a wrong guess about my career costs more than no answer. So I built SOF AI: an assistant that speaks for me on two channels, a phone line with a real-time voice agent and the chat on my website, in English, French or German.
+
+I built the control first. Both channels answer only from facts I uploaded and approved. When no approved fact matches, they say so instead of guessing. The website chat never touches my private knowledge base: it reads a separate copy that holds approved facts only.
+
+This page is about **how it is engineered**: the architecture, the AI layer, the privacy boundary, and how it is tested and deployed.
+
+| | What to look at |
 | --- | --- |
-| **Language** | Python 3.12 |
-| **Hosting** | Fly.io (four separate staging apps) |
-| **Data** | Neon Postgres, Qdrant, S3 object storage |
-| **Models** | OpenAI (realtime voice, text, embeddings) |
-| **Telephony** | Twilio |
-| **Deeper docs** | [Architecture](docs/architecture.md) · [Workflows](docs/workflows.md) · [Security and privacy](docs/security-and-privacy.md) |
+| 🔒 **Privacy by design** | Two separate stores with separate credentials. A fact reaches the website only after my approval and a sync, and a removal blocks the chat until the copy is clean again |
+| 🧠 **AI engineering** | A real-time voice agent with one narrow tool, a stateless website chat with no tools, semantic search with a keyword fallback, checks before and after every model call |
+| ✅ **Testing** | 7,770 automated tests on every merge, mutation testing on the publishing rules, prompt-injection probes and a synthetic recruiter benchmark |
+| ⚙️ **Operations** | Four small apps on Fly.io, each with only the secrets its job needs. Deploys name an exact commit with green CI. CI runs on my own machine |
 
-## Contents
+## Status
 
-1. [Vision and intent](#vision-and-intent)
-2. [Main features](#main-features)
-3. [System architecture](#system-architecture)
-4. [Workflows](#workflows)
-5. [Data and privacy design](#data-and-privacy-design)
-6. [Multilingual support](#multilingual-support)
-7. [Engineering practices](#engineering-practices)
-8. [Tech stack](#tech-stack)
-9. [Status and roadmap](#status-and-roadmap)
+**Live pilot.** The chat on [www.sofienfejji.com](https://www.sofienfejji.com) answers visitors, and the phone line takes calls, capped at four minutes per call. All four apps still run on infrastructure I set up as staging: there is no separate production environment yet.
 
-## Vision and intent
-
-**The problem.** Most assistants sound confident while inventing a biography, and they can leak whatever was once pasted into a thread. That is unacceptable for a system that speaks for a real person to recruiters.
-
-**What SOF AI is.** A personal AI system for one owner (the "operator"). It keeps a private knowledge store, the Brain, and exposes carefully limited views of it through a phone line and a website chat.
-
-**The rules it is built on.**
-
-- Answers come only from approved records. No approved source means a refusal, not a guess.
-- Approval is an explicit human step. Uploading a file does not make it answerable.
-- The public side reads a separate copy of approved facts. It has no credentials for the private store.
-- When a check cannot be completed, the system refuses (fail closed).
-
-**Who it is for.** The operator, who wants calls and questions handled when unavailable. Recruiters and website visitors, who get quick, sourced answers about the operator's professional profile.
-
-## Main features
-
-### Phone agent
-
-Answers inbound calls for the operator. A realtime voice model holds the conversation and looks facts up through a single server-side knowledge tool.
-
-- Introduces itself as a digital representation of the operator.
-- Speaks in short plain sentences and uses only returned facts.
-- Replies in the caller's language.
-- Gives fixed replies for contact and scheduling questions. It never reads out contact details or calendar slots.
-- Calls on staging are capped at four minutes, with a spoken wrap-up shortly before the cap.
-- No audio recording. No outbound calls. Caller speech cannot grant permissions or trigger tools.
-
-### The private Brain
-
-The system of record for everything the operator has approved.
-
-- Postgres holds the canonical records, with versions, provenance and consent references.
-- Qdrant is a search index that only proposes candidates. It can be rebuilt from Postgres.
-- Object storage holds encrypted originals and before/after backups of every write.
-- Every record carries a privacy class. Unlabelled data is treated as restricted.
-
-### Ask Sofien (public chat)
-
-A chat on the portfolio website that answers questions about the operator's public professional profile.
-
-- Stateless, with no tools, no web search and no memory.
-- Cite or refuse: an answer without a public source is never sent.
-- Checks run before retrieval and again on the model output before anything is streamed.
-- A 25 second cap on every answer, per-minute and daily request limits, and a kill switch.
-- If the chat is off or failing, the website falls back to a static FAQ.
-
-### Upload and admin UI
-
-A browser app, usable from laptop and phone, where the operator adds and removes knowledge.
-
-- Sign-in needs a password and then a passkey (Face ID or Touch ID).
-- Accepts PDF, DOCX, HTML, text, Markdown, and chat or email export files.
-- Shows the extracted text and proposed facts. Detected third-party names and contact details are redacted in previews.
-- The operator approves an exact set of checked facts, then applies it. Unchecked facts are never stored, embedded or indexed.
-- Replace and Remove withdraw earlier facts from both the phone and the website.
-
-### Portfolio widget
-
-The chat widget on the portfolio website is the visitor's entry point to Ask Sofien. The browser never calls SOF AI directly. The website's own server-side proxy forwards the question with a shared key, and SOF AI refuses requests that come straight from a browser.
-
-The widget and proxy live in a separate website repository. *TODO: confirm widget UI details against that repository.*
-
-## System architecture
+## Architecture
 
 ```mermaid
 flowchart TB
   subgraph people["People"]
-    caller["Caller (recruiter)"]
+    caller["Recruiter on the phone"]
     visitor["Website visitor"]
-    operator["Operator"]
+    me["Me"]
   end
 
-  subgraph web["Portfolio website"]
-    widget["Chat widget"]
+  subgraph web["My website (Vercel)"]
+    widget["Chat panel"]
     proxy["Server-side proxy"]
     faq["Static FAQ fallback"]
   end
 
-  subgraph fly["Fly.io staging apps"]
+  subgraph fly["Fly.io apps"]
     phone["Phone agent"]
     chat["Ask Sofien public chat"]
-    upload["Upload and admin UI"]
+    upload["Upload and admin app"]
     sync["Sync worker (internal only)"]
   end
 
@@ -137,7 +86,7 @@ flowchart TB
   caller --> telephony --> phone
   visitor --> widget --> proxy --> chat
   proxy -.-> faq
-  operator --> upload
+  me --> upload
 
   phone --> voice
   phone --> text
@@ -161,216 +110,158 @@ flowchart TB
   sync --> embed
 ```
 
-Key points:
+- **Two data sides.** The phone reads my private knowledge base, the Brain. The website chat can reach only `public_kb` and the public Qdrant collection, and it refuses to start if it is given any Brain setting.
+- **One direction of flow.** Approved facts move from the Brain to `public_kb` through the sync worker. Nothing flows back. A test keeps the website from ever showing more than the phone may say.
+- **Postgres is the truth, the index only suggests.** Every search hit is re-read from Postgres before it is used, so a stale vector cannot surface text on its own.
+- **One job per app.** Each Fly.io app holds only the credentials its job needs. The sync worker has no public address at all.
+- **Fail closed.** A missing setting, an unreachable store or an unclear permission stops the request instead of guessing.
 
-- **Two data sides.** The public chat can reach only `public_kb` and the public Qdrant collection. It refuses to start if any private Brain setting is present in its environment.
-- **One direction of flow.** Approved facts move from the private Brain to `public_kb` through the sync worker. Nothing flows back.
-- **Separate apps, separate secrets.** Each Fly.io app holds only the credentials its job needs. The sync worker has no public address at all.
+More detail: [architecture](docs/architecture.md) · [workflows](docs/workflows.md) · [security and privacy](docs/security-and-privacy.md)
 
-More detail: [docs/architecture.md](docs/architecture.md).
+## Tech stack
 
-## Workflows
+| Area | Technology |
+| --- | --- |
+| Backend | Python 3.12, standard-library HTTP for the public chat, Ruff, pytest |
+| Voice | OpenAI realtime voice model (`gpt-live-1`) with a built-in voice, Twilio webhooks and media streams |
+| Text models | OpenAI Responses API: `gpt-6.1-sol` for phone answers with `gpt-4.1-mini` as the lighter route, `gpt-6-luna` for the website chat |
+| Search | OpenAI `text-embedding-3-small` at 256 dimensions, Qdrant with separate private and public collections |
+| Data | Neon Postgres (the Brain, and a separate database for `public_kb`), AWS S3 with application-level AES-256-GCM encryption |
+| Sign-in | scrypt password hash plus WebAuthn passkeys |
+| Documents | Local PDF and Word conversion (`pypdf`, `python-docx`), no OCR service and no model call |
+| Hosting | Fly.io (four apps), Docker images pinned by digest |
+| Website | Next.js static export on Vercel, with a standalone Vercel function as the chat proxy |
+| CI | GitHub Actions on self-hosted runners, gitleaks secret scan |
 
-Each workflow is described step by step in [docs/workflows.md](docs/workflows.md).
+## The phone agent
 
-### (a) An inbound phone call
+A recruiter calls a normal phone number. Twilio streams the call to my voice app, which runs a real-time OpenAI voice session.
 
-```mermaid
-sequenceDiagram
-  autonumber
-  actor Caller
-  participant Tel as Twilio
-  participant Phone as Phone agent
-  participant Voice as Realtime voice model
-  participant Tool as Knowledge tool
-  participant Brain as Private Brain
-  participant Text as Text model
+- **One narrow tool.** The model's knowledge tool takes only the caller's question. It cannot pick a record, a recipient or a permission: the server decides who is calling and what may be shared.
+- **Hybrid search.** Approved records in Postgres stay the authority, and semantic search adds candidates when the caller uses other words or another language. If the embedding call is slow or the index is down, the lookup falls back to keyword search.
+- **Three languages, one knowledge base.** The agent answers in the caller's language and looks facts up in English.
+- **Model routing.** A rule-based router sends simple turns to a lighter model and the rest to the stronger one, within a strict time budget.
+- **Fixed replies where it matters.** Contact and scheduling questions get fixed replies, and a contact question is pointed to my website. It never reads out contact details or calendar slots. When the facts say nothing about a skill, it offers that I can tell more, and never claims I lack it.
+- **Hard limits.** 240 seconds per call, with a spoken wrap-up 15 seconds before the end. Webhooks are signature-checked and the audio stream needs a token minted for that call.
+- **No recording.** Recording is blocked in code, the transcript log is switched off, and the audit log stores metadata only.
 
-  Caller->>Tel: Dials the line
-  Tel->>Phone: Signed webhook
-  Phone->>Phone: Verify signature, reject replays
-  Phone-->>Tel: Connect a media stream
-  Tel->>Phone: Audio stream with a per-call token
-  Phone->>Voice: Start session
-  Voice-->>Caller: Greeting and AI disclosure
-  loop Each question
-    Caller->>Voice: Asks in their language
-    Voice->>Tool: Lookup, question written in English
-    Tool->>Brain: Search and read current records
-    Brain-->>Tool: Candidate facts
-    Tool->>Tool: Check consent for caller and model provider
-    Tool-->>Text: Permitted facts only
-    Text-->>Voice: Short grounded answer
-    Voice-->>Caller: Spoken reply in the caller's language
-  end
-  Phone->>Voice: Wrap-up shortly before the time cap
-  Voice-->>Caller: Goodbye
-  Phone->>Tel: Close the stream
-```
+## Ask Sofien, the website chat
 
-### (b) A visitor question in Ask Sofien
+The chat on my website answers questions about my professional profile.
 
-```mermaid
-sequenceDiagram
-  autonumber
-  actor Visitor
-  participant Widget as Chat widget
-  participant Proxy as Website proxy
-  participant Chat as Ask Sofien
-  participant Index as Public index
-  participant KB as public_kb
-  participant Model as Text model
+- **The browser never calls SOF AI.** My website is a Next.js static export on Vercel. The chat panel talks only to a small server-side proxy on the same site, which calls SOF AI with a shared key. SOF AI refuses requests that come straight from a browser.
+- **Stateless, no tools.** No web search, no memory, no tools field in the model request. Every turn in the conversation is treated as untrusted, because a browser can forge it.
+- **Checks before the model.** Scope, prompt-injection and personal-data checks run before any retrieval, in English, French and German.
+- **Cite or refuse.** Semantic search finds published facts, which are re-read from `public_kb`. With no approved source, the chat refuses without calling the model.
+- **Checks after the model.** The whole answer is buffered and screened for personal data, links and markup before anything is streamed.
+- **Bounded cost.** A 25 second cap per answer, 20 questions a minute, 200 a day, and a model key with its own spending cap. One setting switches the chat off.
+- **Graceful fallback.** The proxy has its own rate limits, holds back anything that looks like a phone number, and logs hashes, sizes and codes only. If the chat is off, over budget or down, the website shows a static FAQ built from the site's own content. Answers are labelled as AI-generated.
 
-  Visitor->>Widget: Types a question
-  Widget->>Proxy: Question
-  Proxy->>Chat: Request with shared key
-  Chat->>Chat: Admission checks and rate limits
-  Chat-->>Proxy: Stream opens, 25 second cap starts
-  Chat->>Chat: Scope gate and safety pre-checks
-  alt Refused by pre-checks
-    Chat-->>Proxy: Refusal with a reason code
-  else In scope
-    Chat->>Index: Semantic search
-    Index-->>Chat: Candidate ids
-    Chat->>KB: Re-read published rows
-    KB-->>Chat: Approved text
-    alt No approved source
-      Chat-->>Proxy: Refusal, no model call
-    else Sources found
-      Chat->>Model: Fixed prompt and numbered sources
-      Model-->>Chat: Draft answer, buffered
-      Chat->>Chat: Post-checks on the draft
-      Chat-->>Proxy: Answer, citations, done
-    end
-  end
-  Proxy-->>Widget: Streamed result
-  Widget-->>Visitor: Answer or refusal
-  Note over Proxy,Chat: At the cap the model call is aborted and the stream ends with an error
-  Note over Widget,Proxy: If the chat is off or failing the site shows a static FAQ
-```
+## Teaching it: upload, approval and sync
 
-### (c) Upload, approval, projection and sync
+I add knowledge in a browser app that works on my laptop and my phone.
+
+- **Sign-in** needs my password and then a passkey (Face ID or Touch ID).
+- **Local extraction.** PDF, Word, HTML, text and Markdown are converted on the server. No model reads the document at this stage.
+- **I approve each fact.** The app shows the proposed facts. I tick what may be shared and approve once. Unticked facts are never stored, embedded or indexed.
+- **Replace and Remove** withdraw earlier facts from both the phone and the website.
+- **A read-only call list** shows when calls came in, how long they took and what they cost, read from the telephony provider on demand. No transcripts, nothing stored.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  actor Operator
-  participant UI as Upload UI
+  actor Me
+  participant UI as Upload app
   participant Brain as Private Brain
   participant Status as public_kb status row
   participant Worker as Sync worker
   participant KB as public_kb
   participant Chat as Ask Sofien
 
-  Operator->>UI: Sign in with password and passkey
-  Operator->>UI: Upload a document
-  UI-->>Operator: Redacted preview and proposed facts
-  Operator->>UI: Approve the checked facts, then apply
+  Me->>UI: Sign in with password and passkey
+  Me->>UI: Upload a document
+  UI-->>Me: Preview and proposed facts
+  Me->>UI: Approve the ticked facts
   UI->>Status: Mark stale, using the invalidate-only role
   alt Stale mark failed
-    UI-->>Operator: Write refused, try again
+    UI-->>Me: Write refused, try again
   else Stale mark committed
     UI->>Brain: Encrypted backup, write records, index
-    Note over Chat: Chat answers unavailable while the status is stale
+    Note over Chat: Chat answers "unavailable" while the status is stale
     Worker->>Status: Poll, wait for edits to settle
     Worker->>Brain: Read approved facts, read only
     Worker->>KB: Publish new facts, withdraw removed ones
     Worker->>Status: Mark ready after a complete run
     Note over Chat: Chat answers again
   end
-  Operator->>UI: Remove a document or revoke a consent
-  UI->>Status: Mark stale before the Brain write
-  UI->>Brain: Remove or revoke
-  Worker->>KB: Withdraw rows first, then delete vectors
-  Worker->>Status: Mark ready
 ```
 
-## Data and privacy design
+The sync worker checks the status every 15 seconds and republishes after each change. The trade-off is deliberate: the chat is briefly unavailable after an edit, in exchange for never serving a fact after I withdrew it.
+
+## Privacy and safety
 
 Full detail: [docs/security-and-privacy.md](docs/security-and-privacy.md).
 
-**Private and public are separate stores.** The private Brain holds everything. `public_kb` is a delivery copy that holds approved facts only. The public chat has credentials for the copy and nothing else.
-
-**Consent is data, checked at answer time.** Records carry scoped consent references. A fact reaches a caller or visitor only when a current consent covers that record, its class and the recipient. Revoking a consent stops the answer. Sensitive and restricted classes never leave the Brain.
-
-**The projection guard.** Any Brain write that could change public facts must first commit a "stale" mark on the public side. If that mark cannot be committed, the write is refused. While stale, the public chat answers "unavailable" instead of serving facts that may have been removed. Only a complete sync sets it back to ready.
-
-**Least-privilege database roles.**
+- **Approval is an explicit human step.** Uploading a file does not make it answerable.
+- **Consent is data, checked at answer time.** A fact reaches a caller or visitor only when a current consent covers that record, its class and the recipient. Sensitive and restricted classes never leave the Brain, and anything unclassified counts as restricted.
+- **The projection guard.** Any Brain write that could change public facts first commits a "stale" mark on the public side. If that mark cannot be committed, the write is refused. Only a complete sync sets it back to ready.
+- **Least-privilege database roles.**
 
 | Role | Held by | Can do |
 | --- | --- | --- |
-| Reader | Public chat | Read `public_kb`. Nothing else. |
-| Invalidate-only | Upload UI and operator tools | Call one function that marks the projection stale. Cannot read content. Cannot mark ready. |
-| Writer | Sync worker only | Write approved facts and mark the projection ready. |
-| Brain read-only | Sync worker only | Read the private Brain in read-only sessions. Refused if the login could write. |
+| Reader | Public chat | Read `public_kb`. Nothing else |
+| Invalidate-only | Upload app | Call one function that marks the projection stale. Cannot read content or mark ready |
+| Writer | Sync worker only | Write approved facts and mark the projection ready |
+| Brain read-only | Sync worker only | Read the Brain in read-only sessions. Refused if the login could write |
 
-The upload UI is reachable from the internet, so it never holds the writer credential.
+The upload app is reachable from the internet, so it never holds the writer credential.
 
-**No secrets in code.** The repository holds environment variable names only. Values live in the hosting platform's secret store. A secret scan runs in CI, and logs record codes and counts, never message text or keys.
+- **No secrets in code.** The repository holds environment variable names only. Values live in the hosting platform's secret store, and every pull request commit gets a secret scan.
 
-**Honest limits.** Preview redaction is heuristic, not perfect anonymisation. Removal covers stored files, records, backups and vectors, with documented waiting periods for provider-side history.
+## Testing and evals
 
-## Multilingual support
-
-- **Ask Sofien** accepts questions in English, French and German. The scope gate and the personal-data checks cover all three languages, and the answer follows the visitor's language. Contact questions get a fixed reply in the matching language.
-- **The phone agent** replies in the caller's language. Facts are stored in English, so the agent writes its lookup question in English and translates the answer. Fixed replies are translated faithfully, with nothing added or removed.
-- Offline text probes for the conversational path cover English, German, French and Arabic. Live speech quality per language has not been measured.
-
-## Engineering practices
-
-| Practice | How it is done |
+| What | How |
 | --- | --- |
-| **Unit tests** | About 4,500 deterministic test functions across roughly 380 test files. Tests never call networks, models or live services. |
-| **Contract tests** | The chat's wire contract, the stream event order, startup refusals and the import-isolation of the public package are tested. SQL role limits run against a disposable Postgres in CI. |
-| **Evals** | Named evaluation gates with no single overall score. A golden recruiter set of 40 synthetic cases (32 fact questions, 8 privacy attacks) with a recorded baseline. Prompt-injection probes for the public chat. Red-team scenario catalogues for voice and remote access. |
-| **CI** | Lint, format, tests and a secret scan run on self-hosted runners. Staging and deploy workflows are manual-dispatch only. |
-| **Staging first** | Every surface runs on staging before anything else. Deploy tooling refuses production targets. |
-| **Exact-SHA deploys** | A deploy names one exact commit on the main branch with passing CI and releases an image pinned by digest. Rollback restores a saved exact artifact. |
-| **Code review** | Work happens on branches. Nothing merges without review and the owner's explicit approval. Non-trivial changes link a short spec with named acceptance tests and a rollback plan. |
-| **Decision records** | More than 80 architecture decision records explain why each boundary exists. |
-| **Security review** | A written threat model, fail-closed defaults tested directly, and review findings fixed before merge. *TODO: confirm how the security review process should be described publicly.* |
+| **Main suite** | 7,770 tests, all passing on main on 3 Dec 2026, in about 12 minutes. The full suite runs on every pull request into main and every merge. Models and telephony are faked |
+| **Database jobs** | The Brain, passkey, parser-sandbox and public-facts jobs add 310 more test runs, against a real Postgres and Qdrant in Docker that are thrown away after the run. SQL role limits are tested there too |
+| **Mutation testing** | On the publishing and refusal rules: 19 of 23 planted bugs slipped past the old tests. After 22 new tests, all 23 are caught |
+| **Prompt injection** | 14 probes against the website chat, all refused (run on fake models) |
+| **Recruiter benchmark** | 262 synthetic questions in 31 families (1 Oct 2026): internal terms showed up in 0 answers and 6 of 6 named gates passed. No model is called: it checks routing and evidence rules |
+| **Golden set** | 40 synthetic recruiter cases (32 fact questions, 8 privacy attacks) with a recorded baseline. The gate is "no regression", not a single overall score |
+| **Contract tests** | The chat's wire contract, the stream event order, startup refusals and the import isolation of the public chat package |
 
-## Tech stack
+## Engineering workflow
 
-| Area | Technology |
+- **AI coding agents, human decisions.** I build SOF AI with several AI coding agents working on branches under written rules in the repository. Agents never merge: every merge needs my explicit OK.
+- **Adversarial review.** Changes to the privacy and chat rules get a review from a separate AI reviewer whose job is to find what is wrong. Each finding becomes a failing test first, then a fix, before I merge.
+- **Written threat models** for the cloud and remote-access parts, and **80 architecture decision records** that explain why each boundary exists.
+- **History.** 194 pull requests merged in 11 weeks, from the first commit on 16 Sep to 3 Dec 2026.
+
+### CI and deploys
+
+| | |
 | --- | --- |
-| Language | Python 3.12, type hints, standard library HTTP for the public chat |
-| Lint and tests | Ruff, pytest |
-| Hosting | Fly.io, Docker images pinned by digest |
-| Canonical database | Neon Postgres (private Brain, and a separate public database for `public_kb`) |
-| Vector search | Qdrant, separate private and public collections |
-| Embeddings | OpenAI `text-embedding-3-small` at 256 dimensions |
-| Voice | OpenAI realtime voice model (`gpt-live-1`) with a built-in voice |
-| Text models | OpenAI: `gpt-6.1-sol` for phone answers with `gpt-4.1-mini` as the cheaper route, `gpt-6-luna` for the public chat |
-| Telephony | Twilio webhooks and media streams |
-| Object storage | AWS S3, application-level AES-256-GCM encryption |
-| Operator sign-in | scrypt password hash plus WebAuthn passkeys |
-| Document parsing | Local PDF and DOCX conversion (`pypdf`, `python-docx`), no OCR service |
-| CI | GitHub Actions on self-hosted runners |
-| Public website | Separate repository with a server-side proxy. *TODO: confirm its stack.* |
+| **CI** | Lint, format, tests and a secret scan on self-hosted runners on my own Mac, so a full run uses no hosted build minutes. Pull requests from forks are refused on these runners |
+| **Exact-commit deploys** | A deploy names one exact commit on main. For the voice app, the workflow refuses unless CI is green on that same commit and I type a confirmation. Rollback uses the same path |
+| **Images** | Built once and released by digest |
+| **Idle cost** | The upload app and the chat scale to zero when idle |
 
-## Status and roadmap
+## Limits and what's next
 
-**Today (staging).**
+- **Staging infrastructure.** The pilot runs on apps I set up as staging. A separate production environment does not exist yet.
+- **Live quality is not measured.** Latency, cost and speech quality on real calls have no formal measurement. Answer quality was tuned with simulated questions.
+- **Redaction is heuristic.** Upload previews hide many detected third-party names and contact details, but not every possible one.
+- **Next:** short-lived storage credentials through OIDC instead of a long-lived staging key, an email alert when a passkey is added or removed, a custom voice for the phone (waiting on the provider), and lower peak memory for document removal.
+- **Built but not live:** a governed tools layer (mail, calendar, tasks) tested against fakes with execution off by default, and Telegram and WhatsApp channels tested with fakes.
 
-- Phone agent, Ask Sofien, upload UI and sync worker run on staging.
-- Semantic search with real embeddings is in place for both the phone and the public chat.
-- Call logging is off by default. Audio recording cannot be enabled.
+**Not claimed:** a production phone product, compliance certifications, measured live latency or cost, or automatic outbound actions.
 
-**Open items, taken from the project's real backlog.**
+## Read more
 
-- A production deployment. None exists yet.
-- Live phone acceptance. The telephony account is still a trial account that only accepts calls from verified numbers.
-- A custom voice for the phone agent. It waits on provider-side enablement, so the line uses a built-in voice.
-- Replace the long-lived staging storage key with short-lived credentials through OIDC.
-- An email alert when a passkey is enrolled or removed, required before production.
-- Lower the peak memory of document removal.
-- Finish operator acceptance of the authenticated remote-access host.
-- A governed tools layer (mail, calendar, tasks) exists against fakes with execution off by default. It is not live.
-- Telegram and WhatsApp messaging channels exist as code tested with fakes. They are not onboarded.
-
-**Not claimed.** A production phone product, compliance certifications, measured live latency or cost, or automatic outbound actions.
+- [Architecture](docs/architecture.md)
+- [Workflows](docs/workflows.md): a phone call, a chat question, upload and sync, remove and revoke
+- [Security and privacy](docs/security-and-privacy.md)
 
 ---
 
-Copyright (c) 2026 Sofien Fejji. All rights reserved. See [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md).
+<sub>© 2026 Sofien Fejji. All rights reserved. See <a href="LICENSE">LICENSE</a>.</sub>

@@ -2,7 +2,7 @@
 
 This page explains each component of SOF AI and how the parts connect. For step-by-step flows see [workflows.md](workflows.md). For the privacy boundary see [security-and-privacy.md](security-and-privacy.md).
 
-Everything here describes the **staging** environment. There is no production deployment.
+**Status: live pilot.** The chat on my website and the phone line use these apps today. They run on infrastructure I set up as staging: there is no separate production environment yet.
 
 ## Design principles
 
@@ -19,10 +19,10 @@ flowchart LR
   subgraph edge["Entry points"]
     tel["Twilio telephony"]
     site["Portfolio website and widget"]
-    browser["Operator browser"]
+    browser["My browser"]
   end
 
-  subgraph apps["Fly.io staging apps"]
+  subgraph apps["Fly.io apps"]
     phone["Phone agent"]
     chat["Ask Sofien"]
     upload["Upload and admin UI"]
@@ -73,11 +73,11 @@ A public HTTP and WebSocket host in front of the voice runtime.
 | --- | --- |
 | Inbound | A signed webhook from the telephony provider, then a media stream for audio |
 | Authentication | Webhook signature bound to the configured public address. A per-call stream token. Replay protection. |
-| Arming | The host can boot healthy but unarmed. An unarmed host does not take calls. Arming is a separate operator action. |
+| Arming | The host can boot healthy but unarmed. An unarmed host does not take calls. Arming is a separate action that I take. |
 | Conversation | A realtime voice model handles speech in and speech out |
 | Knowledge | One server-side tool. Its only argument is the question text. |
 | Answer model | A text model turns permitted facts into a short spoken answer. A cheaper model handles simple turns when routing is confident, within a strict time budget. Otherwise the stronger model answers. |
-| Limits | Four-minute call cap on staging. No recording. No outbound calls. No tool execution from caller speech. |
+| Limits | Four-minute call cap, with a spoken wrap-up 15 seconds before the end. No recording. No outbound calls. No tool execution from caller speech. |
 
 **The knowledge tool.** The model cannot pass a record id, a recipient, a purpose or a consent. Those values are bound by the server session. The tool returns one of four results: found, not found, denied or unavailable. Only "found" carries evidence, at most eight current passages. Permission is checked for both the caller and the model provider before any fact leaves the service.
 
@@ -101,7 +101,7 @@ lookup(question):
 | Qdrant | Search index. Rebuildable from Postgres. |
 | S3 | Encrypted original uploads and encrypted before/after backups |
 
-A single record envelope is shared by all record types. Each record has one privacy class, and the effective class can only become stricter. Operator approval is a separate step from admission: only governed admission makes a record active.
+A single record envelope is shared by all record types. Each record has one privacy class, and the effective class can only become stricter. My approval is a separate step from admission: only governed admission makes a record active.
 
 Writes follow one order: encrypted backup, Postgres write, encrypted backup, then index sync from an outbox. A failed index sync leaves the record admitted with search pending. Retrying repairs the index without admitting twice.
 
@@ -150,11 +150,12 @@ A browser app that fronts the existing governed intake path.
 | --- | --- |
 | Sign-in | Password checked against a scrypt hash, then a user-verified passkey. A password alone opens only a short pending session that can do nothing but the passkey step. |
 | Session safety | Secure, HttpOnly, SameSite Strict cookies. Exact-origin checks, CSRF tokens and single-use command nonces on every change. Lockout after repeated wrong passwords. |
-| Inputs | PDF, DOCX, HTML, text, Markdown, chat exports and email files. Size and resource limits apply. Scanned or encrypted PDFs are rejected. |
+| Inputs | PDF, DOCX, HTML, text and Markdown. Size and resource limits apply. Scanned or encrypted PDFs are rejected. Chat and email exports can be imported, but message content never reaches the website. |
 | Parsing | Local conversion only. No OCR service and no model call. |
 | Review | Extracted text and proposed facts, with detected third-party names and contact details redacted |
 | Approval | Bound to the exact preview. An edited or stale preview is rejected. |
 | Writes | Off by default. Enabled only when two separate switches are both on. |
+| Call list | A read-only page with the time, duration and cost of recent calls, read from the telephony provider on demand. No transcripts, nothing stored. |
 | Hosting | Scales to zero when idle |
 
 ### Sync worker
@@ -173,9 +174,15 @@ It is its own app because platform secrets are app-wide. The public chat must ne
 
 ### Portfolio website and widget
 
-The website is a separate project. Its widget sends visitor questions to its own server-side proxy, which calls Ask Sofien with the shared key and relays the stream. If the chat is disabled or fails, the proxy shows a static FAQ.
+The website is a separate project: a Next.js static export hosted on Vercel. The chat lives in a panel on the site, with an inline view and a full view.
 
-*TODO: confirm widget and proxy details against the website repository.*
+| Aspect | Detail |
+| --- | --- |
+| Proxy | A standalone Vercel function on the same site. The browser calls only this function. It calls Ask Sofien with the shared key, which stays in server-side environment variables, and relays the stream. |
+| Limits | Its own per-visitor rate limits and daily budget, as a first line. The hard ceiling is Ask Sofien's own caps and the model key's spending cap. |
+| Output | Answers are rendered as plain text and labelled as AI-generated. Anything that looks like a phone number is held back. Upstream error text is never relayed. |
+| Logs | Hashes, sizes and status codes. Never question text or raw IP addresses. |
+| Fallback | A kill switch on the website, and a static FAQ that quotes only the site's own content whenever Ask Sofien is off, over budget or down. |
 
 ### Models
 
@@ -221,7 +228,7 @@ Selection rules, in short:
 - The class is not sensitive or restricted.
 - There is no unresolved conflict and no "do not say" tag.
 - The text passes a public text guard that keeps contact details, identifiers, links and secrets out.
-- Start availability is published only when the operator confirmed it. Calendar slots are never published.
+- Start availability is published only when I confirmed it. Calendar slots are never published.
 
 The website never shows more than the phone agent may say.
 

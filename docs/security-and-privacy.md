@@ -9,7 +9,7 @@ SOF AI speaks for a real person, so privacy is a design constraint and not a fea
 - [Least-privilege database roles](#least-privilege-database-roles)
 - [Public chat defences](#public-chat-defences)
 - [Phone agent defences](#phone-agent-defences)
-- [Operator access](#operator-access)
+- [My own access](#my-own-access)
 - [Secrets](#secrets)
 - [Logging](#logging)
 - [Known limits](#known-limits)
@@ -18,14 +18,14 @@ SOF AI speaks for a real person, so privacy is a design constraint and not a fea
 
 | Threat | Main defence |
 | --- | --- |
-| The assistant invents facts about the operator | Cite or refuse. No approved source means no answer. |
+| The assistant invents facts about me | Cite or refuse. No approved source means no answer. |
 | Private data leaks to a caller or visitor | Separate stores and credentials. Consent checked per record at answer time. |
 | A removed or revoked fact is still served | Projection guard: stale mark first, chat blocked until a complete sync |
 | A visitor tries to override the chat's instructions | Pre-checks, a fixed prompt with no tools, buffered post-checks |
 | A compromised public app reaches the private store | The public chat has no private credentials and refuses to start if any are present |
 | A compromised upload UI rewrites public content | It holds an invalidate-only role that cannot read or write public content |
 | Forged telephony webhooks | Signature verification, replay protection, per-call stream tokens |
-| Stolen operator password | A passkey is always required as a second factor |
+| Stolen password for the upload app | A passkey is always required as a second factor |
 | Secrets in the repository | Names only in code, a secret scan in CI |
 
 ## The private and public boundary
@@ -61,7 +61,7 @@ flowchart LR
 | Contents | All records, every privacy class, consents, audit rows | Approved facts only |
 | Database | Its own Neon Postgres database | A separate Neon Postgres database |
 | Vector collection | Private | Separate, public |
-| Who writes | Upload UI and operator tools | Sync worker only |
+| Who writes | Upload app and my admin tools | Sync worker only |
 | Who reads | Phone agent, sync worker (read only) | Public chat |
 
 **How the boundary is enforced.**
@@ -109,12 +109,12 @@ The trade-off is deliberate: the chat is briefly unavailable after each change, 
 
 ## Least-privilege database roles
 
-Four roles exist on the data path between the Brain and the public chat. None of them can log in by default. The operator grants each to exactly one login.
+Four roles exist on the data path between the Brain and the public chat. None of them can log in by default. I grant each to exactly one login.
 
 | Role | Held by | Granted | Not granted |
 | --- | --- | --- | --- |
 | **Reader** | Public chat | Read `public_kb` | Any write. Any access to the Brain. |
-| **Invalidate-only** | Upload UI, operator tools | Execute one function that marks the projection stale | Reading or writing any table. Marking ready. |
+| **Invalidate-only** | Upload app, my admin tools | Execute one function that marks the projection stale | Reading or writing any table. Marking ready. |
 | **Writer** | Sync worker | Write public facts. Set the ready flag. | Winding the generation counter back |
 | **Brain read-only** | Sync worker | Read the Brain | Any write. Checked at every connection. |
 
@@ -147,13 +147,13 @@ The worker's Brain login is checked at every open. It is refused if it is a supe
 - Webhook signatures are verified before any processing and bound to the configured public address.
 - Call ids are claimed once. Replays are rejected, across restarts when the durable store is enabled.
 - The audio stream needs a token minted for that authenticated call.
-- The host does not take calls until the operator arms it. Kill and approval controls sit on a local-only control port.
+- The host does not take calls until I arm it. Kill and approval controls sit on a local-only control port.
 - The model has one knowledge tool with one text argument. Identity, purpose and consent are bound by the server.
 - Recording cannot be turned on. Outbound calling is refused by the runtime.
 - Caller speech cannot grant permissions, confirm tools or change the Brain.
 - A call log exists but is off by default. When enabled it stores an encrypted summary only after the caller agrees.
 
-## Operator access
+## My own access
 
 - **Two factors.** A password, stored only as a scrypt hash, then a user-verified passkey bound to the app's origin. A passkey cannot be phished and needs no shared seed on the server.
 - **Lockout.** Repeated wrong passwords from one address lock it with increasing delays. A global cap limits distributed guessing.
@@ -187,5 +187,5 @@ Stated plainly, because a showcase should not overclaim.
 - **Redaction is heuristic.** Previews replace many detected third-party names and contact details. A name that never appears as a participant or header may not be detected.
 - **Erasure has waiting periods.** Database point-in-time restore and old object versions keep data until their windows age out.
 - **Rate limits are per process.** They reset when the machine restarts. The model key's spending cap is the hard budget.
-- **Staging only.** Nothing here has been accepted for production. No compliance certification is claimed.
+- **Pilot on staging infrastructure.** The chat on my website and the phone line are live as a pilot, on apps I set up as staging. There is no separate production environment. No compliance certification is claimed.
 - **Live quality is unmeasured.** Latency, cost and speech quality on real calls have not been formally measured.
