@@ -1,4 +1,4 @@
-<h1 align="center">SOF AI</h1>
+<p align="center"><img src="screenshots/00-banner.png" alt="SOF AI: Recruiters call. My AI answers." width="100%"></p>
 
 <p align="center">
 <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white">
