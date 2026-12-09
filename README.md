@@ -235,7 +235,7 @@ The upload app is reachable from the internet, so it never holds the writer cred
 - **AI coding agents, human decisions.** I build SOF AI with several AI coding agents working on branches under written rules in the repository. Agents never merge: every merge needs my explicit OK.
 - **Adversarial review.** Changes to the privacy and chat rules get a review from a separate AI reviewer whose job is to find what is wrong. Each finding becomes a failing test first, then a fix, before I merge.
 - **Written threat models** for the cloud and remote-access parts, and **80 architecture decision records** that explain why each boundary exists.
-- **History.** 194 pull requests merged in 11 weeks, from the first commit on 16 Sep to 3 Dec 2026.
+- **History.** 211 pull requests merged in 12 weeks, from the first commit on 16 Sep to 9 Dec 2026.
 
 ### CI and deploys
 
